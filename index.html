@@ -187,7 +187,12 @@
       border: 1.5px solid var(--line); color: var(--text); font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 0.7rem;
       display: flex; align-items: center; justify-content: center; touch-action: none;
     }
-    .tbtn.ult.ready { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 45%, transparent); }
+    .tbtn.ult.ready {
+      border-color: var(--accent); color: #050a14; background: var(--accent);
+      box-shadow: 0 0 18px color-mix(in srgb, var(--accent) 65%, transparent);
+      animation: ultPulse 0.9s ease-in-out infinite alternate;
+    }
+    @keyframes ultPulse { from { transform: scale(1); } to { transform: scale(1.06); } }
 
     @media (max-width: 900px) {
       .title-hero { grid-template-columns: 1fr; }
@@ -356,9 +361,9 @@
 
   <script>
     const ROSTER = {
-      kai:  { name: 'KAI',  color: '#38bdf8', power: 'teleport', speed: 360, dmg: 12, maxHp: 225, chRate: 18, bio: 'TELEPORT BLINK', desc: 'ULT: 3x blink slash + afterimage.' },
-      rhea: { name: 'RHEA', color: '#fb7185', power: 'throw',    speed: 320, dmg: 15, maxHp: 215, chRate: 17, bio: 'GRAPPLE THROW',  desc: 'ULT: tarik ke udara & hempas ke padang.' },
-      sora: { name: 'SORA', color: '#34d399', power: 'quake',    speed: 295, dmg: 14, maxHp: 255, chRate: 20, bio: 'FIELD QUAKE',    desc: 'ULT: gegaran padang berlapis + perisai.' }
+      kai:  { name: 'KAI',  color: '#38bdf8', power: 'teleport', speed: 360, dmg: 12, maxHp: 225, chRate: 34, bio: 'TELEPORT BLINK', desc: 'ULT: 3x blink slash + afterimage.' },
+      rhea: { name: 'RHEA', color: '#fb7185', power: 'throw',    speed: 320, dmg: 15, maxHp: 215, chRate: 32, bio: 'GRAPPLE THROW',  desc: 'ULT: tarik ke udara & hempas ke padang.' },
+      sora: { name: 'SORA', color: '#34d399', power: 'quake',    speed: 295, dmg: 14, maxHp: 255, chRate: 36, bio: 'FIELD QUAKE',    desc: 'ULT: gegaran padang berlapis + perisai.' }
     };
 
     const DIFF = {
@@ -427,8 +432,9 @@
 
     let mode = 'arcade', diffKey = 'medium', activeSlot = 'p1';
     let p1Id = 'kai', p2Id = 'rhea';
-    let raf = null, running = false, paused = false, lastTime = 0, soundOn = true;
+    let raf = null, running = false, paused = false, quizOpening = false, lastTime = 0, soundOn = true;
     let qCursor = 0, roomChannel = null, currentRoomCode = '';
+    let prevUltP1 = false, prevUltP2 = false;
 
     const titleScreen  = document.getElementById('titleScreen');
     const arenaScreen  = document.getElementById('arenaScreen');
@@ -494,7 +500,6 @@
     }));
     syncCharacterUI();
 
-    // Room Code Sync (BroadcastChannel for same-browser tabs + instant 2P Local)
     function bindRoomChannel(code) {
       if (roomChannel) roomChannel.close();
       currentRoomCode = code;
@@ -714,11 +719,11 @@
         isP1, x: isP1 ? W * 0.26 : W * 0.74, y: groundY, vx: 0, vy: 0,
         facing: isP1 ? 1 : -1,
         hearts: d.hearts, maxHearts: d.hearts,
-        hp: maxHp, maxHp, charge: 0, combo: 0, comboTimer: 0,
+        hp: maxHp, maxHp, charge: 0, chRate: cfg.chRate, combo: 0, comboTimer: 0,
         animT: 0, punchT: 0, kickT: 0, throwT: 0,
         cdPunch: 0, cdKick: 0, cdSpec: 0,
         invuln: 0, hitFlash: 0, shield: 0,
-        quizUsed: false, aiTimer: 0.4, ultBlinkLeft: 0, ultBlinkTimer: 0
+        aiTimer: 0.4, ultBlinkLeft: 0, ultBlinkTimer: 0
       };
     }
 
@@ -747,7 +752,7 @@
       if (mode === 'training') p2.hp = 9999;
 
       projectiles = []; particles = []; shockwaves = []; popups = [];
-      hitStop = 0; shake = 0; paused = false; running = true;
+      hitStop = 0; shake = 0; paused = false; quizOpening = false; prevUltP1 = false; prevUltP2 = false; running = true;
       document.getElementById('p1Name').textContent = p1.name;
       document.getElementById('p2Name').textContent = p2.name;
       document.getElementById('modeBadge').textContent = `${mode.toUpperCase()} · 3 ♥`;
@@ -759,7 +764,7 @@
     }
 
     function openMenu() {
-      running = false; paused = false;
+      running = false; paused = false; quizOpening = false;
       cancelAnimationFrame(raf);
       arenaScreen.style.display = 'none';
       lobbyOverlay.classList.remove('show');
@@ -792,7 +797,7 @@
       def.hitFlash = 0.12;
       def.vx = atk.facing * kb;
       atk.combo++; atk.comboTimer = 1.4;
-      atk.charge = Math.min(100, atk.charge + 16);
+      atk.charge = Math.min(100, atk.charge + 18);
       hitStop = 0.045; shake = 7;
       spawnBurst(def.x, def.y - 45, atk.color, 10);
       popups.push({ x: def.x, y: def.y - 82, txt: `-${finalDmg}`, col: '#f8fafc', life: 0.7 });
@@ -821,7 +826,7 @@
       }
     }
 
-    function triggerAction(atk, def, kind) {
+    function triggerAction(atk, def, kind, ultEdge = true) {
       if (kind === 'punch' && atk.cdPunch <= 0) {
         atk.punchT = 0.18; atk.cdPunch = 0.30;
         beep(380, 0.06, 'square', 0.04);
@@ -841,9 +846,12 @@
           vx: atk.facing * 530, owner: atk, col: atk.color, dmg: atk.dmg * 1.15, life: 1.2
         });
         beep(740, 0.09, 'sine', 0.05);
-      } else if (kind === 'ult' && atk.charge >= 100) {
-        if (atk.isP1 && mode !== 'training') openQuiz(atk, def);
-        else executeUlt(atk, def, true);
+      } else if (kind === 'ult' && ultEdge && atk.charge >= 100 && !quizOpening && !paused) {
+        if (atk.isP1 && mode !== 'training') {
+          openQuiz(atk, def);
+        } else {
+          executeUlt(atk, def, true);
+        }
       }
     }
 
@@ -867,9 +875,10 @@
 
     function openQuiz(atk, def) {
       paused = true;
+      quizOpening = true;
       const item = QUESTIONS[qCursor % QUESTIONS.length];
       qCursor++;
-      document.getElementById('quizTag').textContent = `ULTIMATE INTEGRITI · SOALAN ${qCursor}`;
+      document.getElementById('quizTag').textContent = `ULTIMATE INTEGRITI · SOALAN ${qCursor}/5`;
       document.getElementById('quizQ').textContent = item.q;
       const box = document.getElementById('quizOpts'); box.innerHTML = '';
       const why = document.getElementById('quizWhy'); why.classList.remove('show'); why.textContent = '';
@@ -878,14 +887,16 @@
         const b = document.createElement('button');
         b.type = 'button'; b.className = 'qbtn'; b.textContent = optText;
         b.onclick = () => {
-          box.querySelectorAll('button').forEach(x => x.disabled = true);
+          box.querySelectorAll('button').forEach(x => { x.disabled = true; });
           const ok = i === item.ans;
           b.classList.add(ok ? 'ok' : 'bad');
           why.textContent = (ok ? 'Betul! ' : 'Kurang tepat. ') + item.why;
           why.classList.add('show');
+          beep(ok ? 760 : 180, 0.16, 'triangle', 0.08);
           setTimeout(() => {
             quizOverlay.classList.remove('show');
             paused = false;
+            quizOpening = false;
             executeUlt(atk, def, ok);
           }, 1250);
         };
@@ -901,11 +912,12 @@
       document.getElementById('p2HpBar').style.width = Math.max(0, p2.hp / p2.maxHp * 100) + '%';
       document.getElementById('p1ChBar').style.width = p1.charge + '%';
       document.getElementById('p2ChBar').style.width = p2.charge + '%';
-      document.getElementById('hpReadout').textContent = `HP ${Math.max(0, Math.round(p1.hp))}/${p1.maxHp}`;
+      const ultHint = p1.charge >= 100 ? ' · ULT READY (R)' : '';
+      document.getElementById('hpReadout').textContent = `HP ${Math.max(0, Math.round(p1.hp))}/${p1.maxHp}${ultHint}`;
       document.getElementById('ultTouchBtn').classList.toggle('ready', p1.charge >= 100);
     }
 
-    function stepFighter(f, opp, ctrl, dt) {
+    function stepFighter(f, opp, ctrl, dt, ultEdge) {
       f.animT += dt * (Math.abs(f.vx) > 35 ? 14 : 4);
       f.punchT = Math.max(0, f.punchT - dt);
       f.kickT = Math.max(0, f.kickT - dt);
@@ -915,7 +927,7 @@
       f.cdSpec = Math.max(0, f.cdSpec - dt);
       f.invuln = Math.max(0, f.invuln - dt);
       f.hitFlash = Math.max(0, f.hitFlash - dt);
-      f.charge = Math.min(100, f.charge + f.chRate * dt * 0.4);
+      f.charge = Math.min(100, f.charge + f.chRate * dt * 0.45);
       if (f.comboTimer > 0) { f.comboTimer -= dt; if (f.comboTimer <= 0) f.combo = 0; }
 
       if (f.ultBlinkLeft > 0) {
@@ -941,7 +953,7 @@
       if (ctrl.punch) triggerAction(f, opp, 'punch');
       if (ctrl.kick) triggerAction(f, opp, 'kick');
       if (ctrl.special) triggerAction(f, opp, 'special');
-      if (ctrl.ult) triggerAction(f, opp, 'ult');
+      if (ctrl.ult) triggerAction(f, opp, 'ult', ultEdge);
     }
 
     function aiControl(f, opp, dt) {
@@ -981,8 +993,13 @@
             kick: keys.has('KeyK'), special: keys.has('KeyL'), ult: keys.has('Semicolon')
           } : aiControl(p2, p1, dt);
 
-          stepFighter(p1, p2, p1Ctrl, dt);
-          stepFighter(p2, p1, p2Ctrl, dt);
+          const ultEdgeP1 = p1Ctrl.ult && !prevUltP1;
+          const ultEdgeP2 = p2Ctrl.ult && !prevUltP2;
+          prevUltP1 = p1Ctrl.ult;
+          prevUltP2 = p2Ctrl.ult;
+
+          stepFighter(p1, p2, p1Ctrl, dt, ultEdgeP1);
+          stepFighter(p2, p1, p2Ctrl, dt, ultEdgeP2);
 
           for (let i = projectiles.length - 1; i >= 0; i--) {
             const pr = projectiles[i];
